@@ -1,0 +1,6 @@
+# Работа с Excel
+openpyxl==3.0.10
+
+# dbt фиксированных версий
+dbt-core==1.10.19
+dbt-postgres==1.9.1

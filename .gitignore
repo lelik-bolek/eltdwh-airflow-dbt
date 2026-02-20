@@ -1,0 +1,39 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# VSCode
+.vscode/
+
+# Logs
+logs/
+*.log
+airflow/logs/
+
+# Airflow
+airflow/logs/
+airflow/airflow.db
+airflow/plugins
+
+# dbt
+dbt/target/
+dbt/dbt_packages/
+
+# Environment
+.env
+env/
+profiles.yml
+
+# Data
+data/
+
+# Old files
+Инструкция по запуску проекта.md
+Добавление зависимостей.md
+техдолг.txt
+
+# Docker
+docker/OLDdocker-compose.yaml
+docker/docker-compose.override.yaml
+docker/.env

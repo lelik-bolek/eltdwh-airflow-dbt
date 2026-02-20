@@ -1,0 +1,44 @@
+name: file_eltdwh_airflow_dbt
+version: '1.0'
+config-version: 2
+
+# Профиль из profiles.yml
+profile: file_eltdwh_airflow_dbt
+
+# Пути к различным ресурсам проекта
+model-paths: ["models"]      # где находятся модели SQL
+macro-paths: ["macros"]      # кастомные макросы
+
+target-path: "target"
+
+snapshot-paths: ["snapshots"] # версии данных (история изменений)
+
+# Очистка артефактов
+clean-targets:
+  - "target"
+  - "dbt_modules"
+
+# Настройки моделей по слоям
+models:
+  file_eltdwh_airflow_dbt:
+    
+    staging:
+      +schema: staging           # схема в PostgreSQL для staging
+      +materialized: table       # создаются обычные таблицы
+      +persist_docs: {relation: true, column: true}  # документация для Airflow/DBT docs
+    core:
+      +schema: core
+      +materialized: incremental      # incremental, если планируется историзация Data Vault
+      +persist_docs: {relation: true, column: true}
+      +tags: ["core"]
+    marts:
+      +schema: marts             # аналитические витрины (звезда)
+      +materialized: table
+      +persist_docs: {relation: true, column: true}
+
+# Отладка, контроль окружения 
+on-run-start:
+  - "{{ log('Проект: ' ~ project_name, info=true) }}"
+  - "{{ log('Профиль: ' ~ target.profile, info=true) }}"
+  - "{{ log('База данных: ' ~ target.database, info=true) }}"
+  - "{{ log('Схема: ' ~ target.schema, info=true) }}" # дефолтная схема.
