@@ -10,7 +10,7 @@ services:
     # LocalExecutor
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:<psw>@host.docker.internal:5433/file_eltdwh_airflow_dbt
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${DB_USER}:${DB_PASSWORD}@host.docker.internal:5433/${DB_NAME}
       # Базовые настройки
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
@@ -22,13 +22,13 @@ services:
     
     # Абсолютные пути
     volumes:
-      - D:/.../file-eltdwh-airflow-dbt/airflow/dags:/opt/airflow/dags
-      - D:/.../file-eltdwh-airflow-dbt/airflow/logs:/opt/airflow/logs
-      - D:/.../file-eltdwh-airflow-dbt/airflow/plugins:/opt/airflow/plugins
-      - D:/.../file-eltdwh-airflow-dbt/airflow/scripts:/opt/airflow/scripts 
-      - D:/.../file-eltdwh-airflow-dbt/data:/opt/data
-      - D:/.../file-eltdwh-airflow-dbt/dbt:/opt/airflow/dbt
-      - C:/Users/.../.dbt:/opt/airflow/.dbt
+      - ${PROJECT_ROOT}/file-eltdwh-airflow-dbt/airflow/dags:/opt/airflow/dags
+      - ${PROJECT_ROOT}/file-eltdwh-airflow-dbt/airflow/logs:/opt/airflow/logs
+      - ${PROJECT_ROOT}/file-eltdwh-airflow-dbt/airflow/plugins:/opt/airflow/plugins
+      - ${PROJECT_ROOT}/file-eltdwh-airflow-dbt/airflow/scripts:/opt/airflow/scripts 
+      - ${PROJECT_ROOT}/file-eltdwh-airflow-dbt/data:/opt/data
+      - ${PROJECT_ROOT}/file-eltdwh-airflow-dbt/dbt:/opt/airflow/dbt
+      - ${DBT_PROFILES_DIR}:/opt/airflow/.dbt
 
 
     
@@ -36,7 +36,7 @@ services:
     command: >
       bash -c "
       airflow db migrate &&
-      airflow users create --username admin --firstname Admin --lastname User --role Admin --email admin@example.com --password <psw> ||
+      airflow users create --username ${AIRFLOW_USERNAME} --firstname Admin --lastname User --role Admin --email admin@example.com --password ${AIRFLOW_PASSWORD} ||
       true &&
       airflow scheduler &
       airflow webserver
