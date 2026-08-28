@@ -1,39 +1,75 @@
-# Python
-.venv/
+# ==========================================
+# Python & Bytecode
+# ==========================================
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+env/
+venv/
+ENV/
 
-# VSCode
+# ==========================================
+# Operating System & IDE
+# ==========================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
 .vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
 
-# Logs
+# ==========================================
+# Airflow Runtime & Logs
+# ==========================================
+airflow/logs/
 logs/
 *.log
-airflow/logs/
-
-# Airflow
-airflow/logs/
 airflow/airflow.db
-airflow/plugins
+airflow/airflow.cfg
+airflow/webserver_config.py
+airflow/plugins/test_mount.txt
 
-# dbt
+# ==========================================
+# dbt Artifacts & Packages
+# ==========================================
 dbt/target/
 dbt/dbt_packages/
-
-# Environment
-.env
-env/
+dbt/dbt_modules/
+dbt/logs/
+dbt/profiles.yml
 profiles.yml
 
-# Data
-data/
+# ==========================================
+# Environment & Secrets
+# ==========================================
+.env
+.env.*
+docker/.env
+docker/docker-compose.override.yaml
 
-# Old files
+# ==========================================
+# Local Data & Temporary Storage
+# ==========================================
+data/
+data/landing/
+data/tmp/
+data/raw_csv/
+data/archive/
+data/error/
+
+# ==========================================
+# Old Drafts & Diagnostics
+# ==========================================
+output.txt
+docker/OLDdocker-compose.yaml
+техдолг.txt
 Инструкция по запуску проекта.md
 Добавление зависимостей.md
-техдолг.txt
-
-# Docker
-docker/OLDdocker-compose.yaml
-docker/docker-compose.override.yaml
-docker/.env

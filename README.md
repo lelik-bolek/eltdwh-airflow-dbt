@@ -10,7 +10,7 @@
 * невозможность воспроизведения загрузки;
 * слабая трассируемость и аудит.
 
-Цель проекта — реализовать **детерминированный ELT-пайплайн**, который:
+Цель проекта — реализовать **воспроизводимый ELT-пайплайн**, который:
 
 * гарантирует контроль доставки файлов;
 * разделяет техническую и бизнес-логику;
@@ -33,175 +33,105 @@ Airflow отвечает только за оркестрацию и контр�
 
 ---
 
+## Технологический стек
+
+| Компонент | Инструмент / Технология | Версия / Особенности |
+| :--- | :--- | :--- |
+| **Оркестрация** | Apache Airflow | `2.9.2` (LocalExecutor, Docker-контейнер) |
+| **Трансформации (ELT)** | dbt Core | `dbt-core==1.10.19`, `dbt-postgres==1.9.1` |
+| **Хранилище данных (DWH)** | PostgreSQL | Схемы: `staging`, `core` (Data Vault), `marts` (Star Schema) |
+| **Парсинг и валидация** | Python / openpyxl | `openpyxl==3.0.10`, строгая типизация и кастинг |
+| **Инфраструктура** | Docker & Compose | Изолированная среда выполнения с лимитами ресурсов |
+
+---
+
 ## Архитектура
 
-### Компоненты
+Архитектурное разделение: **Airflow** отвечает исключительно за оркестрацию и контроль доставки (Control Flow), а **dbt** — за все уровни моделирования и SQL-трансформаций внутри PostgreSQL.
 
-| Компонент  | Назначение                                    |
-| ---------- | --------------------------------------------- |
-| XLSX (ФС)  | Имитация внешнего источника                   |
-| Airflow    | Оркестрация, контроль, ветвление, логирование |
-| PostgreSQL | Staging / Core / Marts                        |
-| dbt        | Трансформации и моделирование данных          |
+### 1. Уровень контейнеров (C4 Container Diagram)
+Отражает границы системы, внешние файловые источники (Landing Zone), аналитических потребителей и ключевые сервисы.
+
+[C4 Container Diagram](docs/architecture/c4-container.png)
+
+### 2. Уровень компонентов (C4 Component Diagram)
+Детализирует последовательность выполнения 6 DAG-ов Airflow, механизмы контроля идемпотентности и взаимодействие со слоями моделей dbt.
+
+[C4 Component Diagram](docs/architecture/c4-component.png)
 
 ---
 
-## Логическая схема пайплайна
+
+## 🔄 Сквозной пайплайн обработки данных
+
+Конвейер разбит на 6 независимых, последовательно триггерируемых DAG-ов (`TriggerDagRunOperator`):
+
+1. **`1_precheck_xlsx_intake`** — Сканирование каталога `data/landing/`, проверка расширения и валидности имени файла. Проверка идемпотентности через SQL-запрос к истории загрузок (`sat_source_load`) в СУБД. Изоляция во временные каталоги `tmp_loading/<timestamp>` для предотвращения гонок.
+2. **`2_validate_transform_xlsx_to_csv`** — Проверка обязательных колонок, бизнес-валидация строк (корректность email, положительные цены/количества, даты). Конвертация XLSX -> CSV, добавление технического контекста (`source_file`, `load_dttm`) и архивация исходника.
+3. **`3_merge_csv_and_seed_dbt`** — Объединение партиционированных CSV-файлов и первичная загрузка в схему `staging` через команду `dbt seed` / `COPY` с контролем количества строк.
+4. **`4_staging_load_from_stg_raw_orders`** — Запуск dbt-модели `stg_raw_orders` (`dbt run --select staging`). Кастинг типов, валидация записей (`is_valid_record`, `load_error_flag`), генерация суррогатных хэш-ключей и `hashdiff`.
+5. **`5_staging_load_from_core`** — Инкрементальное построение слоя Core (`dbt run --select core`) по методологии **Data Vault 2.0** (Insert-Only, `WHERE NOT EXISTS`):
+   * *Hubs:* `hub_order`, `hub_customer`, `hub_product`, `hub_source`.
+   * *Links:* `link_order_customer`, `link_order_product`, `link_order_source`.
+   * *Satellites:* `sat_order`, `sat_customer`, `sat_product`, `sat_order_product` и технический сателлит аудита `sat_source_load`.
+6. **`6_core_load_from_marts`** — Построение аналитических витрин (`dbt run --select marts`) по схеме «Звезда» (Kimball):
+   * *Dimensions (SCD2):* `dim_customer`, `dim_product` (историчность на базе оконных функций `LEAD` с интервалами `effective_from/to`), `dim_order`.
+   * *Facts:* `fact_order` (гранулярность order-product, связка по суррогатным ключам измерений, расчет метрики `total_amount`).
+
+---
+
+## Структура репозитория
+
+```text
+.
+├── airflow/
+│   ├── dags/                  # Фактические DAG-файлы конвейера (1-6)
+│   └── scripts/               # Вспомогательные Python-утилиты (load_csv_to_pg, csv_utils)
+├── dbt/
+│   ├── dbt_project.yml        # Конфигурация dbt-проекта и схем (staging, core, marts)
+│   ├── macros/                # Пользовательские SQL-макросы (в т.ч. clean_schema_tables)
+│   ├── models/
+│   │   ├── staging/           # Слой типизации и подготовки хэшей (stg_raw_orders)
+│   │   ├── core/              # Слой Data Vault 2.0 (Hubs, Links, Satellites)
+│   │   └── marts/             # Аналитический слой (Dimensions SCD2, Fact)
+│   └── seeds/                 # Исходные схемы и загрузчики сырых данных
+├── docker/
+│   ├── Dockerfile             # Кастомный образ Airflow 2.9.2 с dbt и openpyxl
+│   ├── docker-compose.yaml    # Базовая конфигурация сервисов и волюмов
+│   └── requirements.txt       # Зафиксированные версии библиотек
+├── docs/
+│   ├── adr/
+│   │   └── ADR-001-airflow-and-dbt.md  # Архитектурное решение по разделению ролей
+│   ├── architecture/
+│   │   ├── c4-container.drawio         # C4 Container Diagram (исходник)
+│   │   ├── c4-container.png            # C4 Container Diagram (схема)
+│   │   ├── c4-component.drawio         # C4 Component Diagram (исходник)
+│   │   └── c4-component.png            # C4 Component Diagram (схема)
+│   └── runbook/
+│       └── runbook.md                  # Практическое руководство по запуску и отладке
+└── README.md
 
 ```
-Landing (XLSX)
-      ↓
-1_precheck_xlsx_intake
-      ↓
-2_validate_transform_xlsx_to_csv
-      ↓
-3_merge_csv_and_load_raw_orders
-      ↓
-4_dbt_staging
-      ↓
-5_dbt_core (Data Vault)
-      ↓
-6_dbt_marts (Star Schema)
+
+---
+
+## Быстрый старт и документация
+
+### Запуск контейнеров
+
+```bash
+cd docker
+docker-compose up -d --build
+
 ```
 
-Каждый следующий DAG запускается только после успешного завершения предыдущего (`TriggerDagRunOperator`).
+Airflow Web UI доступен по адресу: `http://localhost:8080` (логин/пароль: `admin` / `admin`).
 
----
+### Детальная инженерная документация:
 
-## Подробное описание этапов
+- **[Руководство инженера (Runbook)](docs/runbook/runbook.md)** — развёртывание, профиль `local_dev`, команды `dbt run`, макросы очистки схем `clean_schema_tables` и troubleshooting.
 
-### 1. `1_precheck_xlsx_intake`
-
-**Назначение:** входная точка пайплайна.
-
-Функции:
-
-* сканирование `LANDING_XLSX_DIR`
-* проверка расширения
-* проверка идемпотентности (по имени файла в `staging.raw_orders`)
-* перемещение в `TMP_LOADING_DIR`
-* изоляция некорректных файлов
-* триггер следующего DAG
-
-Результат: в обработке остаются только новые корректные XLSX.
-
----
-
-### 2. `2_validate_transform_xlsx_to_csv`
-
-**Назначение:** техническая валидация и нормализация входных данных.
-
-Проверки:
-
-* читаемость файла
-* наличие обязательных колонок
-* дубликаты `order_id` внутри файла
-* бизнес-валидация строк:
-
-  * корректность email
-  * положительное quantity/price
-  * дата не из будущего
-
-Результат:
-
-* формирование CSV
-* добавление служебных полей:
-
-  * `row_number`
-  * `source_file`
-  * `load_dttm`
-* строгая типизация
-* сохранение в `RAW_CSV_DIR`
-
----
-
-### 3. `3_merge_csv_and_load_raw_orders`
-
-**Назначение:** физическая загрузка в Staging.
-
-Функции:
-
-* объединение CSV в один `raw_orders_merged.csv`
-* загрузка через `COPY`
-* проверка количества строк до/после загрузки
-* архивирование XLSX:
-
-  * success → `ARCHIVE_SUCCESS_DIR`
-  * failure → `ARCHIVE_FAILED_DIR`
-
-Результат: данные попадают в `staging.raw_orders`.
-
----
-
-### 4. `4_staging_load_from_stg_raw_orders`
-
-Запуск `dbt run` для моделей `staging`.
-
-Назначение слоя:
-
-* распаковка
-* очистка
-* типизация
-* подготовка к загрузке в Data Vault
-
-Результат: `stg_raw_orders`.
-
----
-
-### 5. `5_staging_load_from_core`
-
-Формирование слоя **Core (Data Vault)**:
-
-* `hub_orders`
-* `hub_customers`
-* `hub_products`
-* `link_orders`
-* `sat_order_details`
-
-Принципы:
-
-* Hub — бизнес-ключ
-* Link — связи
-* Satellite — атрибуты и историчность
-* SCD2 через `effective_from` / `effective_to`
-
----
-
-### 6. `6_core_load_from_marts`
-
-Формирование витрин (звезда Кимбалла):
-
-* `dim_customers`
-* `dim_products`
-* `fct_orders`
-
-Назначение:
-
-* денормализация Data Vault
-* удобство аналитики
-* готовность к BI
-
----
-
-## Структура проекта
-
-```
-docker/
-airflow/
-  └── dags/
-data/
-  ├── landing/
-  ├── tmp/
-  ├── raw_csv/
-  ├── archive/
-  └── error/
-dbt/
-  ├── models/
-  │   ├── staging/
-  │   ├── core/
-  │   └── marts/
-logs/
-```
+- **[Архитектурное решение (ADR-001)](docs/adr/ADR-001-pipeline-orchestration.md)** — предпосылки, разделение ответственности Airflow/dbt, последствия и известный техдолг.
 
 ---
 
