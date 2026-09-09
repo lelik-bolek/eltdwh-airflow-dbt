@@ -16,7 +16,7 @@ snapshot-paths: ["snapshots"] # версии данных (история изм
 # Очистка артефактов
 clean-targets:
   - "target"
-  - "dbt_modules"
+  - "dbt_packages"
 
 # Настройки моделей по слоям
 models:
