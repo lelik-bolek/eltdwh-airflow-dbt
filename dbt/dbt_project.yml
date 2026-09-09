@@ -25,16 +25,16 @@ models:
     staging:
       +schema: staging           # схема в PostgreSQL для staging
       +materialized: table       # создаются обычные таблицы
-      +persist_docs: {relation: true, column: true}  # документация для Airflow/DBT docs
+      +persist_docs: {relation: true, columns: true}  # документация для Airflow/DBT docs
     core:
       +schema: core
       +materialized: incremental      # incremental, если планируется историзация Data Vault
-      +persist_docs: {relation: true, column: true}
+      +persist_docs: {relation: true, columns: true}
       +tags: ["core"]
     marts:
       +schema: marts             # аналитические витрины (звезда)
       +materialized: table
-      +persist_docs: {relation: true, column: true}
+      +persist_docs: {relation: true, columns: true}
 
 # Отладка, контроль окружения 
 on-run-start:
